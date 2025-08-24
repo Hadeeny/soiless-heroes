@@ -4,22 +4,72 @@ import { encodedRedirect } from "@/utils/utils";
 import { createClient } from "@/utils/supabase/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { TFormSchema } from "@/components/new-gig-form";
+import { z } from "zod";
+import { loginSchema, TLoginSchema } from "@/components/login-form";
+import { TSignupSchema } from "@/components/signup-form";
 
-export const signUpAction = async (formData: FormData) => {
-  const email = formData.get("email")?.toString();
-  const password = formData.get("password")?.toString();
+const formSchema = z.object({
+  companyName: z.string(),
+  jobDescription: z.string(),
+  name: z.string(),
+  reward: z.string(),
+});
+
+export const createGig = async (values: TFormSchema) => {
+  const validatedFields = formSchema.safeParse(values);
+
+  if (!validatedFields.success) {
+    return { error: "Invalid Field" };
+  }
+
+  const { companyName, jobDescription, name, reward } = validatedFields.data;
+
+  // const name = formData.get('name')?.toString()
+  // const name = formData.get("name")?.toString() as string;
+  // const companyName = formData.get("companyName")?.toString() as string;
+  // const reward = formData.get("reward")?.toString() as string;
+  // const jobDescription = formData.get("jobDescription")?.toString() as string;
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return;
+  }
+
+  const createdGig = await db.gig.create({
+    data: {
+      name,
+      companyName,
+      reward,
+      jobDescription,
+      authorId: user?.id,
+    },
+  });
+  if (!createdGig) {
+    return { error: "something went wrong" };
+  }
+
+  return { success: "Gig created successfully" };
+};
+
+export const signUpAction = async (values: TSignupSchema) => {
+  const { email, password } = values;
   const supabase = await createClient();
   const origin = (await headers()).get("origin");
 
   if (!email || !password) {
-    return encodedRedirect(
-      "error",
-      "/sign-up",
-      "Email and password are required",
-    );
+    return {
+      error: "Email and Password are required",
+    };
   }
 
-  const { error } = await supabase.auth.signUp({
+  const { error, data: spData } = await supabase.auth.signUp({
     email,
     password,
     options: {
@@ -27,21 +77,45 @@ export const signUpAction = async (formData: FormData) => {
     },
   });
 
+  // check if user data already exists on prisa db
+
+  const userExists = await db.user.findUnique({
+    where: {
+      id: spData.user?.id,
+    },
+  });
+
+  // add user to the prisma db
+
+  if (!userExists) {
+    await db.user.create({
+      data: {
+        id: spData.user?.id,
+        email: spData.user?.email || "",
+      },
+    });
+  }
+
   if (error) {
     console.error(error.code + " " + error.message);
-    return encodedRedirect("error", "/sign-up", error.message);
+    return { error: error.message };
   } else {
-    return encodedRedirect(
-      "success",
-      "/sign-up",
-      "Thanks for signing up! Please check your email for a verification link.",
-    );
+    {
+      message: "Signed up successfully";
+    }
   }
 };
 
-export const signInAction = async (formData: FormData) => {
-  const email = formData.get("email") as string;
-  const password = formData.get("password") as string;
+export const signInAction = async (values: TLoginSchema) => {
+  // const validatedFields = loginSchema.safeParse(values);
+  // const validatedFields = loginSchema.safeParse(values);
+
+  // if (!validatedFields.success) {
+  //   return { error: "Invalid Field" };
+  // }
+
+  const { password, email } = values;
+
   const supabase = await createClient();
 
   const { error } = await supabase.auth.signInWithPassword({
@@ -50,10 +124,13 @@ export const signInAction = async (formData: FormData) => {
   });
 
   if (error) {
-    return encodedRedirect("error", "/sign-in", error.message);
+    return { error: error.message };
+    // return
   }
 
-  return redirect("/protected");
+  return {
+    success: "Login Successful",
+  };
 };
 
 export const forgotPasswordAction = async (formData: FormData) => {
@@ -75,7 +152,7 @@ export const forgotPasswordAction = async (formData: FormData) => {
     return encodedRedirect(
       "error",
       "/forgot-password",
-      "Could not reset password",
+      "Could not reset password"
     );
   }
 
@@ -86,7 +163,7 @@ export const forgotPasswordAction = async (formData: FormData) => {
   return encodedRedirect(
     "success",
     "/forgot-password",
-    "Check your email for a link to reset your password.",
+    "Check your email for a link to reset your password."
   );
 };
 
@@ -100,7 +177,7 @@ export const resetPasswordAction = async (formData: FormData) => {
     encodedRedirect(
       "error",
       "/protected/reset-password",
-      "Password and confirm password are required",
+      "Password and confirm password are required"
     );
   }
 
@@ -108,7 +185,7 @@ export const resetPasswordAction = async (formData: FormData) => {
     encodedRedirect(
       "error",
       "/protected/reset-password",
-      "Passwords do not match",
+      "Passwords do not match"
     );
   }
 
@@ -120,7 +197,7 @@ export const resetPasswordAction = async (formData: FormData) => {
     encodedRedirect(
       "error",
       "/protected/reset-password",
-      "Password update failed",
+      "Password update failed"
     );
   }
 
